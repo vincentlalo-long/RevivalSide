@@ -835,31 +835,42 @@ function grantMissionRewards(user, row, options = {}) {
   const reward = emptyReward();
   const ctx = options.ctx || {};
   const regDate = options.now || (ctx && ctx.dateTimeBinaryNow ? ctx.dateTimeBinaryNow() : dateTimeBinaryNow());
+  const missionScale = Math.max(1, Number(process.env.CS_MISSION_REWARD_SCALE || process.env.CS_REWARD_SCALE || 1));
+  const expScale = Math.max(1, Number(process.env.CS_EXP_SCALE || missionScale));
+
   for (let index = 1; index <= 3; index += 1) {
     const type = String(row[`m_RewardType_${index}`] || "");
     const id = Number(row[`m_RewardID_${index}`] || 0);
-    const value = Math.max(0, Number(row[`m_RewardValue_${index}`] || 0) || 0);
+    let value = Math.max(0, Number(row[`m_RewardValue_${index}`] || 0) || 0);
     if (!type || type === "RT_NONE" || value <= 0) continue;
     if (type === "RT_USER_EXP") {
+      if (expScale > 1) value = Math.trunc(value * expScale);
       const exp = grantUserExp(user, value, { reason: `mission:${Number(row.m_MissionID || 0)}` });
       reward.userExp += Number(exp.userExp || 0);
     } else if (type === "RT_MISSION_POINT") {
       grantMissionPoint(user, id, value, reward, { now: regDate });
     } else if (type === "RT_MISC" && id === ACHIEVEMENT_POINT_ITEM_ID) {
+      if (missionScale > 1) value = Math.trunc(value * missionScale);
       reward.achievePoint = String(nonNegativeBigInt(reward.achievePoint) + BigInt(value));
       user.achievePoint = String(nonNegativeBigInt(user.achievePoint) + BigInt(value));
     } else if (type === "RT_PASS_EXP") {
+      if (missionScale > 1) value = Math.trunc(value * missionScale);
       grantEventPassExp(user, id, value, reward);
     } else if (type === "RT_MOLD") {
+      if (missionScale > 1) value = Math.trunc(value * missionScale);
       grantMoldItem(user, id, value, reward);
     } else if (type === "RT_BINGO_TILE") {
       grantBingoTile(user, id, value, reward);
     } else {
+      if (missionScale > 1 && (type === "RT_MISC" || type === "RT_ITEM_MISC" || type === "RT_RESOURCE")) {
+        value = Math.trunc(value * missionScale);
+      }
       mergeMissionReward(
         reward,
         grantRewardByType(ctx, user, type, id, value, value, 0, {
           regDate,
           expandPackages: true,
+          ignoreRewardScale: true,
         })
       );
     }

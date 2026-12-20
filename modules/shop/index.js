@@ -469,6 +469,7 @@ function processRandomShopPurchase(ctx, slotIndexes) {
       grantRewardByType(ctx, user, slot.itemType, slot.itemId, slot.itemCount, slot.itemCount, 0n, {
         regDate,
         expandPackages: false,
+        ignoreRewardScale: true,
       })
     );
     slot.isBuy = true;

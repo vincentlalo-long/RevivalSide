@@ -244,12 +244,20 @@ function getAttendanceRewardSpecs(catalog, rewardGroup, loginDate) {
   const byDate = catalog.rewardsByGroup.get(Number(rewardGroup));
   if (!byDate) return [];
   const records = byDate.get(Number(loginDate)) || [];
+  const attendanceScale = Math.max(1, Number(process.env.CS_ATTENDANCE_REWARD_SCALE || process.env.CS_REWARD_SCALE || 1));
   return records
-    .map((record) => ({
-      rewardType: String(record.m_RewardType || ""),
-      id: Number(record.m_RewardID || 0),
-      count: Number(record.m_RewardValue || 0),
-    }))
+    .map((record) => {
+      const rewardType = String(record.m_RewardType || "");
+      let count = Number(record.m_RewardValue || 0);
+      if (attendanceScale > 1 && (rewardType === "RT_MISC" || rewardType === "RT_ITEM_MISC" || rewardType === "RT_RESOURCE" || rewardType === "RT_MOLD")) {
+        count = Math.max(1, Math.trunc(count * attendanceScale));
+      }
+      return {
+        rewardType,
+        id: Number(record.m_RewardID || 0),
+        count,
+      };
+    })
     .filter((reward) => reward.rewardType && Number.isInteger(reward.id) && reward.id > 0 && reward.count > 0);
 }
 

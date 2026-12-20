@@ -5957,8 +5957,10 @@ function maybeGrantBattleStageClearLoot(replay, user, dungeonId, stageId, battle
 function grantStageClearLoot(user, dungeonId, stageId, options = {}) {
   const entry = getDungeonTableEntry(dungeonId);
   const reward = createEmptyReward();
-  const unitExp = getDungeonUnitExpReward(dungeonId);
-  const userExp = getDungeonUserExpReward(dungeonId);
+  const rewardScale = Math.max(1, Number(process.env.CS_STAGE_REWARD_SCALE || process.env.CS_REWARD_SCALE || 1));
+  const expScale = Math.max(1, Number(process.env.CS_EXP_SCALE || rewardScale));
+  const unitExp = Math.trunc(getDungeonUnitExpReward(dungeonId) * expScale);
+  const userExp = Math.trunc(getDungeonUserExpReward(dungeonId) * expScale);
   const firstClear = !(
     user &&
     user.dungeonClear &&
@@ -5979,22 +5981,26 @@ function grantStageClearLoot(user, dungeonId, stageId, options = {}) {
 
   const ctx = { dateTimeBinaryNow };
   const regDate = dateTimeBinaryNow();
-  const creditAmount = pickDungeonRewardQuantity(user, `credit:${dungeonId}`, entry.m_RewardCredit_Min, entry.m_RewardCredit_Max);
+  let creditAmount = pickDungeonRewardQuantity(user, `credit:${dungeonId}`, entry.m_RewardCredit_Min, entry.m_RewardCredit_Max);
+  if (rewardScale > 1) {
+    creditAmount = Math.max(1, Math.trunc(creditAmount * rewardScale));
+  }
   if (creditAmount > 0) {
     mergeReward(
       reward,
       grantRewardByType(ctx, user, "RT_MISC", RESOURCE_ITEM_IDS.CREDIT, creditAmount, creditAmount, 0, {
         regDate,
         expandPackages: false,
+        ignoreRewardScale: true,
       })
     );
   }
 
   if (firstClear) {
-    mergeReward(reward, grantStageFirstClearReward(ctx, user, stageId, { regDate }));
+    mergeReward(reward, grantStageFirstClearReward(ctx, user, stageId, { regDate, scale: rewardScale }));
   }
 
-  const mainReward = grantStageMainReward(ctx, user, stageId, { regDate });
+  const mainReward = grantStageMainReward(ctx, user, stageId, { regDate, scale: rewardScale });
   mergeReward(reward, mainReward.reward);
 
   const rewardGroupIds = getDungeonRewardGroupIds(entry);
@@ -6004,7 +6010,7 @@ function grantStageClearLoot(user, dungeonId, stageId, options = {}) {
     if (!stageRewardGroupChancePass(user, groupId, records)) continue;
     const record = pickStageRewardRecord(records, user, groupId);
     if (!record) continue;
-    mergeReward(reward, grantRewardRecord(ctx, user, record, { regDate }));
+    mergeReward(reward, grantRewardRecord(ctx, user, record, { regDate, scale: rewardScale }));
   }
 
   reward.userExp = userExp;
@@ -6028,11 +6034,16 @@ function grantStageFirstClearReward(ctx, user, stageId, options = {}) {
   const stage = getStageTableEntry(stageId);
   const rewardType = String(stage && (stage.m_FirstReward_Type || stage.FirstRewardType || ""));
   const rewardId = Number(stage && (stage.m_FirstReward_ID || stage.FirstRewardID || 0));
-  const rewardQuantity = Math.max(0, Number(stage && (stage.m_FirstRewardQuantity || stage.FirstRewardQuantity || 0)) || 0);
+  let rewardQuantity = Math.max(0, Number(stage && (stage.m_FirstRewardQuantity || stage.FirstRewardQuantity || 0)) || 0);
   if (!rewardType || rewardType === "RT_NONE" || rewardId <= 0 || rewardQuantity <= 0) return createEmptyReward();
+  const rewardScale = Math.max(1, Number(options.scale || process.env.CS_STAGE_REWARD_SCALE || process.env.CS_REWARD_SCALE || 1));
+  if (rewardScale > 1 && (rewardType === "RT_MISC" || rewardType === "RT_ITEM_MISC" || rewardType === "RT_RESOURCE" || rewardType === "RT_MOLD")) {
+    rewardQuantity = Math.max(1, Math.trunc(rewardQuantity * rewardScale));
+  }
   return grantRewardByType(ctx, user, rewardType, rewardId, rewardQuantity, rewardQuantity, 0, {
     regDate: options.regDate,
     expandPackages: false,
+    ignoreRewardScale: true,
   });
 }
 
@@ -6048,12 +6059,17 @@ function grantStageMainReward(ctx, user, stageId, options = {}) {
   if (!stageMainRewardProbabilityPass(user, stageId, stage && (stage.m_MainRewardProbability || stage.MainRewardProbability))) {
     return { reward: createEmptyReward(), summary: "" };
   }
-  const quantity = pickDungeonRewardQuantity(user, `stage-main:${stageId}:${rewardType}:${rewardId}`, minQuantity, maxQuantity);
+  let quantity = pickDungeonRewardQuantity(user, `stage-main:${stageId}:${rewardType}:${rewardId}`, minQuantity, maxQuantity);
   if (quantity <= 0) return { reward: createEmptyReward(), summary: "" };
+  const rewardScale = Math.max(1, Number(options.scale || process.env.CS_STAGE_REWARD_SCALE || process.env.CS_REWARD_SCALE || 1));
+  if (rewardScale > 1 && (rewardType === "RT_MISC" || rewardType === "RT_ITEM_MISC" || rewardType === "RT_RESOURCE" || rewardType === "RT_MOLD")) {
+    quantity = Math.max(1, Math.trunc(quantity * rewardScale));
+  }
   return {
     reward: grantRewardByType(ctx, user, rewardType, rewardId, quantity, quantity, 0, {
       regDate: options.regDate,
       expandPackages: false,
+      ignoreRewardScale: true,
     }),
     summary: `${rewardType}:${rewardId}x${quantity}`,
   };

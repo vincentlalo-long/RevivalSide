@@ -39,13 +39,50 @@ function mergeReward(target, source) {
   return result;
 }
 
+function getRewardScale(options = {}) {
+  if (options.scale != null) return Math.max(1, Number(options.scale) || 1);
+  const raw = process.env.CS_REWARD_SCALE;
+  if (!raw) return 1;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.max(1, parsed) : 1;
+}
+
+function scaleNumericValue(val, scale) {
+  if (scale <= 1 || val == null) return val;
+  try {
+    if (typeof val === "bigint") {
+      return val * BigInt(Math.trunc(scale));
+    }
+    const num = Number(val);
+    if (Number.isFinite(num) && num > 0) {
+      return Math.max(1, Math.trunc(num * scale));
+    }
+    return val;
+  } catch (_) {
+    return val;
+  }
+}
+
 function grantRewardByType(ctx, user, rewardType, rewardId, value = 1, freeValue = null, paidValue = 0, options = {}) {
   const reward = createEmptyReward();
   const type = String(rewardType || "");
   const id = Number(rewardId);
-  const count = toBigInt(value == null ? 1 : value, 1n);
-  const free = freeValue == null ? count : toBigInt(freeValue, count);
-  const paid = toBigInt(paidValue || 0, 0n);
+  const depth = Number(options.depth || 0);
+  const shouldScale = !options.ignoreRewardScale && depth === 0;
+  const scale = shouldScale ? getRewardScale(options) : 1;
+
+  let scaledValue = value == null ? 1 : value;
+  let scaledFree = freeValue;
+  let scaledPaid = paidValue;
+  if (scale > 1 && (type === "RT_MISC" || type === "RT_ITEM_MISC" || type === "RT_RESOURCE" || type === "RT_MOLD")) {
+    scaledValue = scaleNumericValue(scaledValue, scale);
+    if (scaledFree != null) scaledFree = scaleNumericValue(scaledFree, scale);
+    if (scaledPaid != null && Number(scaledPaid) > 0) scaledPaid = scaleNumericValue(scaledPaid, scale);
+  }
+
+  const count = toBigInt(scaledValue, 1n);
+  const free = scaledFree == null ? count : toBigInt(scaledFree, count);
+  const paid = toBigInt(scaledPaid || 0, 0n);
   const regDate = options.regDate || (ctx && ctx.dateTimeBinaryNow ? ctx.dateTimeBinaryNow() : 0n);
 
   if (!Number.isInteger(id) || id <= 0) return reward;
@@ -404,4 +441,6 @@ module.exports = {
   resolveChoiceRewardRecord,
   getChoiceRewardRecords,
   expandMiscItemReward,
+  getRewardScale,
+  scaleNumericValue,
 };
